@@ -1,0 +1,134 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func testGroq(t *testing.T, handler http.Handler) *Groq {
+	t.Helper()
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	return &Groq{apiKey: "dummy-key", baseURL: srv.URL + "/openai/v1", client: srv.Client(), deadline: time.Second}
+}
+
+func TestGroqTranscribeContract(t *testing.T) {
+	audio := []byte{0, 1, 2, 3}
+	client := testGroq(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/openai/v1/audio/transcriptions" || r.Header.Get("Authorization") != "Bearer dummy-key" {
+			t.Errorf("request = %s %s auth=%q", r.Method, r.URL, r.Header.Get("Authorization"))
+		}
+		mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || mediaType != "multipart/form-data" {
+			t.Fatalf("content type: %v", err)
+		}
+		form, err := multipart.NewReader(r.Body, params["boundary"]).ReadForm(1024)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(form.File["file"][0].Header.Get("Content-Disposition")) == "" {
+			t.Fatal("missing file disposition")
+		}
+		file, _ := form.File["file"][0].Open()
+		defer file.Close()
+		got, _ := io.ReadAll(file)
+		if !bytes.Equal(got, audio) || form.File["file"][0].Filename != "turn.webm" {
+			t.Errorf("file = %q name=%q", got, form.File["file"][0].Filename)
+		}
+		if form.Value["model"][0] != transcriptionModel {
+			t.Errorf("model = %q", form.Value["model"][0])
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"text":"hello"}`)
+	}))
+	got, err := client.Transcribe(context.Background(), audio)
+	if err != nil || got != "hello" {
+		t.Fatalf("Transcribe = %q, %v", got, err)
+	}
+}
+
+func TestGroqReplyContract(t *testing.T) {
+	client := testGroq(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/openai/v1/chat/completions" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		var payload struct {
+			Model    string `json:"model"`
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload.Model != chatModel || len(payload.Messages) != 4 {
+			t.Errorf("payload = %+v", payload)
+		}
+		wantRoles := []string{"system", "user", "assistant", "user"}
+		for i, want := range wantRoles {
+			if payload.Messages[i].Role != want {
+				t.Errorf("role %d = %q", i, payload.Messages[i].Role)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"content":"Nice!"}}]}`)
+	}))
+	got, err := client.Reply(context.Background(), []DialogueMessage{{Role: "user", Text: "I cook."}, {Role: "buddy", Text: "What do you cook?"}}, "Pasta.")
+	if err != nil || got != "Nice!" {
+		t.Fatalf("Reply = %q, %v", got, err)
+	}
+}
+
+func TestGroqErrorsAndNoRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		want   error
+	}{
+		{"upstream", 500, "secret body", ErrGroqUpstream}, {"rate limit", 429, "secret body", ErrGroqRateLimit}, {"malformed", 200, "{}", ErrGroqResponse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			client := testGroq(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				w.WriteHeader(tc.status)
+				io.WriteString(w, tc.body)
+			}))
+			_, err := client.Transcribe(context.Background(), []byte("x"))
+			if !errors.Is(err, tc.want) || calls != 1 {
+				t.Fatalf("error=%v calls=%d", err, calls)
+			}
+			if strings.Contains(err.Error(), "secret") {
+				t.Fatal("error leaked response")
+			}
+		})
+	}
+}
+
+func TestGroqDeadline(t *testing.T) {
+	released := make(chan struct{})
+	client := testGroq(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-released:
+		}
+	}))
+	defer close(released)
+	client.deadline = 10 * time.Millisecond
+	_, err := client.Transcribe(context.Background(), []byte("x"))
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want deadline", err)
+	}
+}

@@ -1,0 +1,12 @@
+{
+  "name": "buddy-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "check:spec": "node spec-coverage.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.55.1"
+  }
+}

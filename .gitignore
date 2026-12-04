@@ -1,0 +1,9 @@
+/.env
+desktop/node_modules/
+e2e/node_modules/
+**/test-results/
+**/playwright-report/
+
+desktop/.next/
+desktop/out/
+desktop/dist/
