@@ -166,7 +166,7 @@ const reviewPrompt = `You review a spoken English practice conversation between 
 
 Return JSON only, matching the schema:
 - "highlight": one phrase the learner said well, quoted EXACTLY as written in a learner line, with an explanation of what is good about it. If nothing stands out, use an empty quote and an empty explanation.
-- "mistakes": real grammar or word-choice mistakes in the learner lines. "quote" is the shortest exact fragment from a learner line that contains the mistake, "correction" is the corrected fragment, "explanation" says why. Never invent mistakes and never quote the partner. If there are no mistakes, return an empty array.
+- "mistakes": real grammar or word-choice mistakes in the learner lines. "quote" is the shortest exact fragment from a learner line that contains the mistake, "correction" is the corrected fragment, "explanation" says why. Never invent mistakes and never quote the partner. Do not flag forms that are normal in informal spoken English (for example "than me" or "who did you see"). If there are no mistakes, return an empty array.
 - "criteria": exactly four items with ids grammar, tense_consistency, vocabulary, coherence. "score" is an integer 1-5, "example" is an exact quote from a learner line that supports the score, "explanation" links the example to the criterion. If the learner said too little to judge a criterion, use score null and an empty example.
 
 Write every explanation in Russian. Keep quotes and corrections in English.`
