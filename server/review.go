@@ -165,7 +165,7 @@ func normalizeReview(raw Review, history []DialogueMessage) Review {
 const reviewPrompt = `You review a spoken English practice conversation between a learner and an AI partner. The learner's lines are speech transcripts, so ignore punctuation and capitalisation.
 
 Return JSON only, matching the schema:
-- "highlight": one phrase the learner said well, quoted EXACTLY as written in a learner line, with an explanation of what is good about it. Use null if nothing stands out.
+- "highlight": one phrase the learner said well, quoted EXACTLY as written in a learner line, with an explanation of what is good about it. If nothing stands out, use an empty quote and an empty explanation.
 - "mistakes": real grammar or word-choice mistakes in the learner lines. "quote" is the shortest exact fragment from a learner line that contains the mistake, "correction" is the corrected fragment, "explanation" says why. Never invent mistakes and never quote the partner. If there are no mistakes, return an empty array.
 - "criteria": exactly four items with ids grammar, tense_consistency, vocabulary, coherence. "score" is an integer 1-5, "example" is an exact quote from a learner line that supports the score, "explanation" links the example to the criterion. If the learner said too little to judge a criterion, use score null and an empty example.
 
@@ -174,7 +174,7 @@ Write every explanation in Russian. Keep quotes and corrections in English.`
 var reviewSchema = json.RawMessage(`{
   "type": "object",
   "properties": {
-    "highlight": {"anyOf": [{"type": "null"}, {"type": "object", "properties": {"quote": {"type": "string"}, "explanation": {"type": "string"}}, "required": ["quote", "explanation"], "additionalProperties": false}]},
+    "highlight": {"type": "object", "properties": {"quote": {"type": "string"}, "explanation": {"type": "string"}}, "required": ["quote", "explanation"], "additionalProperties": false},
     "mistakes": {"type": "array", "items": {"type": "object", "properties": {"quote": {"type": "string"}, "correction": {"type": "string"}, "explanation": {"type": "string"}}, "required": ["quote", "correction", "explanation"], "additionalProperties": false}},
     "criteria": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string", "enum": ["grammar", "tense_consistency", "vocabulary", "coherence"]}, "score": {"type": ["integer", "null"]}, "example": {"type": "string"}, "explanation": {"type": "string"}}, "required": ["id", "score", "example", "explanation"], "additionalProperties": false}}
   },
